@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light"><meta name="robots" content="noindex,nofollow">
-<meta name="app-version" content="2026.11.20-v2.11.9">
+<meta name="app-version" content="2026.11.26-v2.11.10">
 <meta name="ui-revision" content="R21-compensation">
 <title>УБАИТ · Команда и продукты</title>
 <link rel="stylesheet" href="/hr.css">
@@ -222,7 +222,7 @@ SOFTWARE.
    <button class="action" id="theme-toggle" type="button" title="Включить тёмную тему" aria-label="Включить тёмную тему"><span>Светлая тема</span></button>
    <button class="action" id="logout" type="button" title="Выйти из аккаунта"><svg class="sidebar-icon " viewBox="0 0 24 24" aria-hidden="true"><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/></svg>Выйти</button>
   </div></details>
-  <span class="build-version" title="Сборка 2026.11.20-v2.11.9">v2.11.9 · 20.11</span>
+  <span class="build-version" title="Сборка 2026.11.26-v2.11.10">v2.11.10 · 26.11</span>
  </footer>
 </aside>
 <section class="app-panel" id="story-map-panel">
@@ -394,20 +394,22 @@ globalThis.StoryMapModel=(()=>{
  function inPeriod(month,period){if(!monthKey(month))return false;if(/^\d{4}\.Q[1-4]$/.test(period))return month.slice(0,4)===period.slice(0,4)&&Math.ceil(Number(month.slice(5))/3)===Number(period.at(-1));return month===period;}
  // One completion measure shared by the map and status board. It never writes
  // back to monthly SP: work during a month and completion to date differ.
+ // Empty numeric facts mean zero, including an empty latest monthly end.
+ // A zero-progress task retains its full SP weight; zero total SP means 0%.
  function storyCompletion(s){
   const last=s.months.filter(m=>monthKey(m.month)).at(-1);
-  const actualPct=last?.end??null,stopped=status(s.status)==='stop';
-  const progress=last?actualPct:0;
+  const actualPct=number(last?.end)??0,stopped=status(s.status)==='stop';
+  const progress=actualPct;
   const validProgress=progress!==null&&progress>=0&&progress<=100;
-  const readySp=s.sp===0?0:s.sp!==null&&s.sp>=0&&validProgress?s.sp*progress/100:null;
-  return {stopped,actualPct,pct:stopped?100:actualPct,readySp,completionSp:stopped?readySp:s.sp};
+  const readySp=s.sp>=0&&validProgress?s.sp*progress/100:0;
+  return {stopped,actualPct,progressRecorded:last?.progressRecorded===true,pct:stopped?100:actualPct,readySp,completionSp:stopped?readySp:s.sp};
  }
  function completionTotals(rows){
-  const sum=key=>rows.every(s=>number(s[key])!==null&&s[key]>=0)?rows.reduce((n,s)=>n+s[key],0):null;
+  const sum=key=>rows.reduce((n,s)=>n+(number(s[key])??0),0);
   const sp=sum('completionSp'),readySp=sum('readySp');
-  const used=rows.every(s=>number(s.used)!==null)?rows.reduce((n,s)=>n+s.used,0):null;
-  const pct=sp!==null&&readySp!==null?(sp>0?readySp/sp*100:rows.length&&rows.every(s=>s.stopped)?100:null):null;
-  return {sp,readySp,used,pct,sp_undone:sp!==null&&readySp!==null?sp-readySp:null};
+  const used=sum('used');
+  const pct=sp>0?readySp/sp*100:0;
+  return {sp,readySp,used,pct,sp_undone:sp-readySp};
  }
  const calendarDate=v=>{const s=text(v),n=/^\d{4}-\d{2}-\d{2}$/.test(s)?Date.parse(s+'T00:00:00Z'):NaN;return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===s?s:null;};
  function durationValues(start,end,until,isCompleted,missingEnd){
@@ -438,9 +440,9 @@ globalThis.StoryMapModel=(()=>{
    const id=text(r.id);if(!/^\d+$/.test(id)||stories.has(id))throw new Error('Некорректный или повторный ID истории.');
    const eid=text(r.epic_id)||'unassigned';
    if(!epics.has(eid))epics.set(eid,{id:eid,title:eid==='unassigned'?'Без эпика':'Эпик #'+eid+' не загружен',titleMissing:true,project:'Без проекта',project_key:'Без проекта',initiative_key:'',initiative_type:'',monetized:null,sp:null,used:null,pct:null,stories:[],missing:true});
-   const e=epics.get(eid),spEstimated=typeof r.sp_estimated==='boolean'?r.sp_estimated:number(r.sp_true)!==null,missingEstimate=r.sp_estimated===false,months=(Array.isArray(r.months)?r.months:[]).map(m=>({...m,month:text(m.month),start:number(m.start),end:number(m.end),sp_utilized:missingEstimate?0:number(m.sp_utilized),sp_ready:missingEstimate?0:number(m.sp_ready)})).sort((a,b)=>(monthKey(a.month)||'').localeCompare(monthKey(b.month)||''));
+   const e=epics.get(eid),spEstimated=typeof r.sp_estimated==='boolean'?r.sp_estimated:number(r.sp_true)!==null,missingEstimate=!spEstimated,sp=missingEstimate?0:(number(r.sp_true)??0),months=(Array.isArray(r.months)?r.months:[]).map(m=>({...m,month:text(m.month),progressRecorded:number(m.end)!==null,start:number(m.start)??0,end:number(m.end)??0,sp_utilized:sp===0?0:(number(m.sp_utilized)??0),sp_ready:sp===0?0:(number(m.sp_ready)??0)})).sort((a,b)=>(monthKey(a.month)||'').localeCompare(monthKey(b.month)||''));
    const identity=I.read({...r,project:e.project,project_key:r.project_key||e.project_key,initiative_key:r.initiative_key||e.initiative_key,initiative_type:r.initiative_type||e.initiative_type,monetized:Object.hasOwn(r,'monetized')?r.monetized:e.monetized},initiativeEnabled);
-   const s={...r,...identity,id,epic_id:eid,title:text(r.title)||'История #'+id,status:text(r.status),lane:lane(r.status),spEstimated,spEstimate:number(r.sp_estimate),sp:missingEstimate?0:number(r.sp_true),used:missingEstimate?0:number(r.sp_utilized),pct:months.filter(m=>monthKey(m.month)).at(-1)?.end??null,months,project:e.project,issues:[],facets:{}};
+   const s={...r,...identity,id,epic_id:eid,title:text(r.title)||'История #'+id,status:text(r.status),lane:lane(r.status),spEstimated,spEstimate:number(r.sp_estimate),sp,used:sp===0?0:(number(r.sp_utilized)??months.filter(m=>monthKey(m.month)).reduce((n,m)=>n+m.sp_utilized,0)),pct:months.filter(m=>monthKey(m.month)).at(-1)?.end??0,months,project:e.project,issues:[],facets:{}};
    Object.assign(s,storyCompletion(s));
    Object.assign(s,taskDuration(s,today));
    if(initiativeEnabled&&r.initiative_issue)s.issues.push(text(r.initiative_issue));
@@ -450,9 +452,8 @@ globalThis.StoryMapModel=(()=>{
    s.afctData=globalThis.UbaitAFCT.read(r);s.facets.afct=s.afctData.facets;
    s.direction=text(r.direction);s.facets.direction=directions(r.direction);
    if(s.lane==='other')s.issues.push('Статус не сопоставлен с горизонталью: '+s.status);
-   if(s.pct===null)s.issues.push('Нет месячного факта готовности');
-   else if(s.pct<0||s.pct>100)s.issues.push('Готовность вне диапазона 0–100%');
-   else if((s.lane==='done'&&s.pct!==100)||(s.lane==='backlog'&&s.pct!==0)||(s.lane==='wip'&&(s.pct===0||s.pct===100)))s.issues.push('Текущий статус и месячная готовность расходятся');
+   if(s.pct<0||s.pct>100)s.issues.push('Готовность вне диапазона 0–100%');
+   else if(s.progressRecorded&&((s.lane==='done'&&s.pct!==100)||(s.lane==='backlog'&&s.pct!==0)||(s.lane==='wip'&&(s.pct===0||s.pct===100))))s.issues.push('Текущий статус и месячная готовность расходятся');
    if(missingEstimate)s.issues.push('Не заполнена оценка SP: в расчётах 0 SP');else if(s.sp===null)s.issues.push('Не рассчитан sp_true');
    if(months.some(m=>!monthKey(m.month)))s.issues.push('Некорректный месяц в факте');
    if(e.missing)s.issues.push(eid==='unassigned'?'Нет связи с эпиком':'Связанный эпик не загружен');
@@ -623,7 +624,7 @@ globalThis.StoryMapModel=(()=>{
   if(!e.stories.length)return '<p class="help">В эпике нет задач.</p>';
   return `<table class="sprint-table completion-table"><caption>Задачи и вклад в готовность</caption><thead><tr><th>Задача</th><th>Статус</th><th>Последний %</th><th>Учтено SP</th><th>Готово SP</th></tr></thead><tbody>${e.stories.map(s=>`<tr><td><button class="text-button" data-completion-story="${escape(s.id)}">#${escape(s.id)} · ${escape(s.title)}</button></td><td>${escape(s.status)}</td><td>${percent(s.actualPct)}</td><td>${fmt(s.completionSp)}</td><td>${fmt(s.readySp)}</td></tr>`).join('')}</tbody></table>`;
  }
- function openEpic(id){const activeModel=view==='errors'?errorModel:model,e=activeModel.epics.get(id);if(!e)return;$('detail-id').textContent=e.code||'Эпик';$('detail-body').innerHTML=`<h2 class="detail-title" id="detail-title">${escape(e.title)}</h2><p class="detail-path">${escape(e.project)}</p>${bar(e.pct,'Готовность эпика')}<p class="help">Готовность = сумма готового объёма задач / сумма их объёма × 100%. Готовый объём задачи = оценка SP × последний месячный процент. Для STOP готовый объём считается всем завершённым объёмом. Месячная утилизация, фильтры и сворачивание строк этот расчёт не меняют.</p>${e.completionReason?`<p class="warning">${escape(e.completionReason)}</p>${(e.completionIssues||[]).map(t=>`<p class="help"><a href="https://pyrus.sovcombank.ru/t#id${encodeURIComponent(t.id)}" target="_blank" rel="noopener noreferrer">#${escape(t.id)} · ${escape(t.title)}</a> — ${escape(t.reason)}${t.stopped?' · STOP':''}</p>`).join('')}`:''}${e.titleMissing&&!e.missing?'<p class="warning">Название epic ещё не загружено. Выполните разовое заполнение названий из комплекта.</p>':''}<dl class="detail-grid">${row('Историй всего',e.completionTaskCount??e.stories.length)}${e.stoppedCount?row('Из них STOP',e.stoppedCount):''}${view==='map'?row('Историй по фильтрам',viewEpics.find(v=>v.id===id)?.visible.length??0):''}${row('Объём эпика, SP',fmt(e.sp))}${row('Готовый объём, SP',fmt(e.readySp))}${row('Утилизация по месячной истории, SP',fmt(e.used))}${row('Осталось SP',fmt(e.sp_undone))}${row('Начало',day(e.start))}${row('Завершение',day(e.end))}${row('Длительность, дней',durationDays(e))}${row('Код задачи эпика',e.reference)}</dl>${completionDetails(e)}<p class="help">${escape(durationHint(e))}</p><p class="text-block">${escape(e.description||'')}</p>${I.detail(e,activeModel)}${/^\d+$/.test(id)?`<a href="https://pyrus.sovcombank.ru/t#id${id}" target="_blank" rel="noopener noreferrer">Открыть эпик в Pyrus ↗</a>`:''}`;$('detail').showModal();}
+ function openEpic(id){const activeModel=view==='errors'?errorModel:model,e=activeModel.epics.get(id);if(!e)return;$('detail-id').textContent=e.code||'Эпик';$('detail-body').innerHTML=`<h2 class="detail-title" id="detail-title">${escape(e.title)}</h2><p class="detail-path">${escape(e.project)}</p>${bar(e.pct,'Готовность эпика')}<p class="help">Готовность = сумма готового объёма задач / сумма их объёма × 100%. Готовый объём задачи = оценка SP × последний месячный процент. Для STOP готовый объём считается всем завершённым объёмом. Пустые SP, утилизация и процент считаются нулём. Задача с оценкой и 0% остаётся в общем объёме. При суммарном объёме 0 SP готовность равна 0%. Месячная утилизация, фильтры и сворачивание строк этот расчёт не меняют.</p>${e.completionReason?`<p class="warning">${escape(e.completionReason)}</p>${(e.completionIssues||[]).map(t=>`<p class="help"><a href="https://pyrus.sovcombank.ru/t#id${encodeURIComponent(t.id)}" target="_blank" rel="noopener noreferrer">#${escape(t.id)} · ${escape(t.title)}</a> — ${escape(t.reason)}${t.stopped?' · STOP':''}</p>`).join('')}`:''}${e.titleMissing&&!e.missing?'<p class="warning">Название epic ещё не загружено. Выполните разовое заполнение названий из комплекта.</p>':''}<dl class="detail-grid">${row('Историй всего',e.completionTaskCount??e.stories.length)}${e.stoppedCount?row('Из них STOP',e.stoppedCount):''}${view==='map'?row('Историй по фильтрам',viewEpics.find(v=>v.id===id)?.visible.length??0):''}${row('Объём эпика, SP',fmt(e.sp))}${row('Готовый объём, SP',fmt(e.readySp))}${row('Утилизация по месячной истории, SP',fmt(e.used))}${row('Осталось SP',fmt(e.sp_undone))}${row('Начало',day(e.start))}${row('Завершение',day(e.end))}${row('Длительность, дней',durationDays(e))}${row('Код задачи эпика',e.reference)}</dl>${completionDetails(e)}<p class="help">${escape(durationHint(e))}</p><p class="text-block">${escape(e.description||'')}</p>${I.detail(e,activeModel)}${/^\d+$/.test(id)?`<a href="https://pyrus.sovcombank.ru/t#id${id}" target="_blank" rel="noopener noreferrer">Открыть эпик в Pyrus ↗</a>`:''}`;$('detail').showModal();}
  function openProject(id){
   const activeModel=view==='errors'?errorModel:model,p=activeModel.projects.find(p=>p.id===id);if(!p)return;
   $('detail-id').textContent='Проект / инициатива';

@@ -17,7 +17,7 @@ globalThis.UbaitKanban=(()=>{
  }
  function totals(tasks){
   const totals=globalThis.StoryMapModel.completionTotals(tasks);
-  return {...totals,count:tasks.length,missingSp:tasks.filter(t=>t.completionSp===null).length,missingUsed:tasks.filter(t=>t.readySp===null).length};
+  return {...totals,count:tasks.length};
  }
  function calculate(model,filters){
   const M=globalThis.StoryMapModel,f={...M.defaults(),...filters};
@@ -53,7 +53,7 @@ globalThis.UbaitKanban=(()=>{
  }
  function render(report,limits=new Map()){
   if(!report.count)return '<div class="empty-state" role="status">Нет задач по выбранным фильтрам.</div>';
-  return '<div class="kb-board" aria-label="Задачи по текущим статусам">'+report.columns.map(c=>'<section class="kb-board-column" style="--status-color:'+c.color+'" aria-label="'+esc(c.title)+'" data-board-column="'+esc(c.id)+'"><header class="kb-board-head"><div class="kb-board-title"><h2>'+esc(c.title)+'</h2><span title="Количество задач">'+c.count+'</span></div><div class="kb-board-sp" title="'+(c.missingSp?'Сумма известных SP; без оценки: '+c.missingSp:'Суммарные нормализованные SP задач по фильтрам')+'"><strong>'+fmt(c.sp)+(c.missingSp?' *':'')+'</strong><span>SP</span></div>'+readiness(c)+'</header><div class="kb-board-list" tabindex="0" aria-label="'+esc(c.title)+': список задач">'+list(c,report,limits.get(c.id)||pageSize)+'</div></section>').join('')+'</div>';
+  return '<div class="kb-board" aria-label="Задачи по текущим статусам">'+report.columns.map(c=>'<section class="kb-board-column" style="--status-color:'+c.color+'" aria-label="'+esc(c.title)+'" data-board-column="'+esc(c.id)+'"><header class="kb-board-head"><div class="kb-board-title"><h2>'+esc(c.title)+'</h2><span title="Количество задач">'+c.count+'</span></div><div class="kb-board-sp" title="'+'Суммарные нормализованные SP задач по фильтрам. Пустые значения считаются нулём.'+'"><strong>'+fmt(c.sp)+'</strong><span>SP</span></div>'+readiness(c)+'</header><div class="kb-board-list" tabindex="0" aria-label="'+esc(c.title)+': список задач">'+list(c,report,limits.get(c.id)||pageSize)+'</div></section>').join('')+'</div>';
  }
  const css=[
  '#kanban-view{padding:3px 16px 12px;overflow-x:auto;overflow-y:hidden;overscroll-behavior-x:contain}',
