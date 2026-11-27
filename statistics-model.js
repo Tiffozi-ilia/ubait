@@ -37,8 +37,10 @@
   const months=new Set(slices.map(s=>s.month)),values=tasks.map(t=>({task:t,sp:sum(t.months.filter(m=>months.has(m.month)).map(m=>finite(m.sp)??0))}));
   return {sp:sum(values.map(v=>v.sp)),values,taskCount:values.filter(v=>v.sp!==0).length};
  }
- // Hire/leave dates describe employment, independently of salary history.
- // The first observed salary is never backdated to a hire date.
+ // Employment is bounded by hire/leave dates. Business rule agreed 27.11:
+ // before the first recorded salary change, the first known salary applies
+ // throughout employment. With no history use the current roster salary.
+ // Database observation timestamps remain unchanged: this is a calculation rule.
  function employed(person,d,today){
   if(date(person.date_in)&&d<person.date_in)return false;
   if(date(person.date_out)&&d>person.date_out)return false;
@@ -52,6 +54,11 @@
   return true;
  }
  const versions=p=>p.salary_history.map((r,i)=>({...r,day:moscow(r.at),order:i})).sort((a,b)=>a.day.localeCompare(b.day)||a.order-b.order);
+ function salaryAt(person,rows,index){
+  const row=index>=0?rows[index]:rows[0];
+  if(row)return !row.outside_scope&&row.source_present!==false?finite(row.cost):null;
+  return finite(person.cost);
+ }
  function financial(people,slices,today){
   let payroll=0,personMonths=0,unknownSalaryDays=0,unknownEmploymentDays=0,expectedSalaryDays=0;
   for(const p of people){
@@ -61,7 +68,7 @@
     if(active===false)continue;
     if(active===null){unknownEmploymentDays++;continue;}
     personMonths+=1/days(slice.month);expectedSalaryDays++;
-    const r=rows[index],cost=r&&!r.outside_scope&&r.source_present!==false?finite(r.cost):null;
+    const cost=salaryAt(p,rows,index);
     if(cost===null||cost<0)unknownSalaryDays++;else payroll+=cost/days(slice.month);
    }
   }
@@ -76,8 +83,8 @@
   let count=0,payroll=0,missingSalary=0,missingEmployment=0;
   for(const p of people){
    const active=employed(p,cutoff,today);if(active===false)continue;if(active===null){missingEmployment++;continue;}count++;
-   const r=versions(p).filter(v=>v.day<=cutoff).at(-1);
-   const cost=cutoff===today&&p.current&&p.source_present?finite(p.cost):r&&!r.outside_scope&&r.source_present!==false?finite(r.cost):null;
+   const rows=versions(p),index=rows.findLastIndex(v=>v.day<=cutoff);
+   const cost=cutoff===today&&p.current&&p.source_present?finite(p.cost):salaryAt(p,rows,index);
    if(cost===null||cost<0)missingSalary++;else payroll+=cost;
   }
   return {headcount:missingEmployment?null:count,payroll:missingEmployment||missingSalary?null:payroll,
@@ -118,16 +125,20 @@
   });
  }
  function report(data,filter,view,selection){
-  const p=period(data,filter),scope=choose(data,view,selection),current=metrics(scope,p.slices,p.today),previous=metrics(scope,priorSlices(p.slices),p.today);
+  const p=period(data,filter),scope=choose(data,view,selection),current=metrics(scope,p.slices,p.today);
+  // Compare the same selected calendar months/quarters/year with last year.
+  // Current facts stay as recorded; no fabricated daily SP or waiting gate.
+  const comparisonSlices=priorSlices(p.months.map(m=>({month:m,start:first(m),end:end(m)})));
+  const previous=metrics(scope,comparisonSlices,p.today);
   const point=snapshot(scope.people,p.cutoff,p.today),previousPoint=snapshot(scope.people,previousYear(p.cutoff),p.today);
   const qStart=month(iso(Date.UTC(Number(p.cutoff.slice(0,4)),Math.floor((Number(p.cutoff.slice(5,7))-1)/3)*3,1)));
   const quarters=[];for(let back=3;back>=0;back--){const start=nextMonth(qStart,-back*3),last=nextMonth(start,2),finish=end(last)<p.cutoff?end(last):p.cutoff;
    const slices=monthRange(start,last).filter(m=>first(m)<=finish).map(m=>({month:m,start:first(m),end:end(m)<finish?end(m):finish}));
-   const value=metrics(scope,slices,p.today),prev=metrics(scope,priorSlices(slices),p.today),partial=finish<end(last);
-   quarters.push({label:Math.ceil(Number(start.slice(5))/3)+' кв. '+start.slice(0,4),start:first(start),end:finish,partial,current:value,previous:prev,delta:partial?null:delta(value.sp,prev.sp)});
+   const value=metrics(scope,slices,p.today),prev=metrics(scope,priorSlices(monthRange(start,last).map(m=>({month:m,start:first(m),end:end(m)}))),p.today),partial=finish<end(last);
+   quarters.push({label:Math.ceil(Number(start.slice(5))/3)+' кв. '+start.slice(0,4),start:first(start),end:finish,partial,current:value,previous:prev,delta:delta(value.sp,prev.sp)});
   }
   const avg=(start,divisor)=>work(scope.tasks,monthRange(start,month(p.today)).map(m=>({month:m}))).sp/divisor;
-  return {period:p,scope,current,previous,point,previousPoint,initiative:initiatives(data,current),quarters,
+  return {period:p,scope,current,previous,comparison:{start:comparisonSlices[0]?.start,end:comparisonSlices.at(-1)?.end,partial:p.partial||p.months.length!==p.slices.length},point,previousPoint,initiative:initiatives(data,current),quarters,
    competencies:p.empty?[]:competencies(scope.people,p.slices[0].start,p.cutoff,p.today),
    averages:{rolling:avg(nextMonth(month(p.today),-11),12),year:avg(p.today.slice(0,4)+'.01',Number(p.today.slice(5,7)))}
   };
