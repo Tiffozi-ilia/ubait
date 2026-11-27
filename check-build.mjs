@@ -13,11 +13,11 @@ assert.equal(html.match(/<meta name="app-version" content="([^"]+)"/)?.[1],BUILD
 const scripts=[...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)].filter(m=>m[1].trim());
 assert.equal(scripts.length,2,'Expected both Story Map scripts.');
 scripts.forEach((match,i)=>new Script(match[1],{filename:`index-script-${i+1}`}));
-for(const name of ['errors.js','stat.js','kanban.js','hr-model.js','compensation.js','compensation-ui.js','hr.js','auth-client.js']){
+for(const name of ['statistics-model.js','statistics-ui.js','errors.js','stat.js','kanban.js','hr-model.js','compensation.js','compensation-ui.js','hr.js','auth-client.js']){
   assert(html.includes(`src="/${name}"`),`Missing module ${name}`);
   new Script(await readFile(new URL('./'+name,import.meta.url),'utf8'),{filename:name});
 }
-for(const text of ['Год проектов','Период историй','id="reset"','story-status','errors-tab','statistics-tab','kanban-tab','hr-tab','v2.11.10 · 26.11','taskMin','taskMax','completionTotals','UbaitAFCT','Состав работ · АФКТ','id="app-sidebar"','id="hr-navigation"','id="sidebar-account"']){
+for(const text of ['Год проектов','Период историй','id="reset"','story-status','errors-tab','statistics-tab','kanban-tab','hr-tab','v2.12.0 · 27.11','taskMin','taskMax','completionTotals','UbaitAFCT','Состав работ · АФКТ','id="app-sidebar"','id="hr-navigation"','id="sidebar-account"']){
   assert(html.includes(text),`Current UI is missing: ${text}`);
 }
 assert(!html.includes('<select'),'Old native-select interface must not be packaged.');
@@ -49,3 +49,6 @@ assert((await readFile(new URL('./kanban.js',import.meta.url),'utf8')).includes(
 const errorsSource=await readFile(new URL('./errors.js',import.meta.url),'utf8');
 for(const id of ['eternal-task','eternal-epic','eternal-project'])assert(errorsSource.includes(id),'Missing overdue diagnostics: '+id);
 assert(html.includes("dates('kanban_stop')")&&html.includes('data-completion-story'),'Missing STOP date or completion details');
+
+assert(html.includes('href="/statistics.css"'));
+assert(html.includes('A.mount')&&html.includes('A.allowedKanban()'),'Missing scoped statistics integration');

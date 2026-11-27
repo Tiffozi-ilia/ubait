@@ -10,6 +10,8 @@ import {fileURLToPath} from 'node:url';
 import {createHash,randomUUID} from 'node:crypto';
 import {createAuth} from './auth.mjs';
 import {authorizeHr} from './hr-access.mjs';
+import {statisticsDataset} from './statistics-access.mjs';
+import {createStatisticsHistoryReader} from './statistics-history.mjs';
 import {createCompensationApi,readCompensationBody} from './compensation-api.mjs';
 // One competency per request. No retained results, cooldown or shared pending calls.
 const WEBHOOK='https://n8n.ubait.ru/webhook/get_confluence_tree_storage_matrix';
@@ -100,7 +102,7 @@ export function createCompetencyDocs({fetchImpl=fetch,now=Date.now,timeoutMs=600
   };
 }
 
-export const BUILD_VERSION='2026.11.26-v2.11.10';
+export const BUILD_VERSION='2026.11.27-v2.12.0';
 
 // Shared in-flight sync. Browsers poll this small status instead of holding an HTTP request open.
 export function createHrSync({webhookUrl,webhookSecret,fetchImpl=fetch,now=Date.now,invalidate=()=>{},timeoutMs=900000}){
@@ -270,6 +272,7 @@ export function createStoryMapServer({webhookUrl=process.env.STORY_MAP_WEBHOOK_U
   const compensation=createCompensationApi({getScoped:async(user,fresh)=>{if(fresh)hrUpstream.invalidate();return authorizeHr(JSON.parse(await hrUpstream()),user);},store:compensationStore,now});
   const competencyDocs=createCompetencyDocs({fetchImpl,now});
   const skillHistory=createSkillHistoryReader({webhookUrl,webhookSecret,fetchImpl});
+  const statisticsHistory=createStatisticsHistoryReader({webhookUrl,webhookSecret,fetchImpl});
   const hrSync=createHrSync({webhookUrl,webhookSecret,fetchImpl,now,invalidate:()=>hrUpstream.invalidate()});
   const exportKpi=createKpiExporter({webhookUrl,webhookSecret,fetchImpl});
   const kpiPending=new Set();
@@ -356,6 +359,17 @@ export function createStoryMapServer({webhookUrl=process.env.STORY_MAP_WEBHOOK_U
       if(url.pathname==='/api/story-map'){
         const body=await upstream();res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});return res.end(req.method==='HEAD'?undefined:body);
       }
+      if(url.pathname==='/api/statistics'){
+        res.setHeader('Vary','Cookie');
+        if(url.search)return json(400,{error:'Параметры доступа к статистике не принимаются.'});
+        // Shared inputs are server-only. Scope every response for this identity,
+        // including concurrent requests. Story Map and Kanban access is unchanged.
+        const permittedHr=hrUpstream().then(body=>{const hr=JSON.parse(body);authorizeHr(hr,user);return hr;});
+        const [mapBody,hr,history]=await Promise.all([upstream(),permittedHr,permittedHr.then(()=>statisticsHistory().catch(()=>null))]);
+        const result=statisticsDataset(JSON.parse(mapBody),hr,history,user,now());
+        if(req.method==='HEAD'){res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});return res.end();}
+        return json(200,result);
+      }
       if(url.pathname==='/api/hr/skill-history'){
         res.setHeader('Vary','Cookie');
         const taskId=url.searchParams.get('task_id'),kind=url.searchParams.get('kind'),matrixId=url.searchParams.get('matrix_id');
@@ -380,7 +394,7 @@ export function createStoryMapServer({webhookUrl=process.env.STORY_MAP_WEBHOOK_U
         const body=JSON.stringify(await compensation.enrich(authorizeHr(JSON.parse(await hrUpstream()),user)));
         res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});return res.end(req.method==='HEAD'?undefined:body);
       }
-      if(['/errors.js','/stat.js','/kanban.js','/hr-model.js','/compensation.js','/compensation-ui.js','/hr.js','/hr.css','/auth-client.js'].includes(url.pathname)){
+      if(['/errors.js','/stat.js','/kanban.js','/hr-model.js','/compensation.js','/compensation-ui.js','/hr.js','/hr.css','/auth-client.js','/statistics-model.js','/statistics-ui.js','/statistics.css'].includes(url.pathname)){
         const source=await readFile(new URL('.'+url.pathname,import.meta.url),'utf8');
         res.writeHead(200,{'Content-Type':url.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'});return res.end(req.method==='HEAD'?undefined:source);
       }
