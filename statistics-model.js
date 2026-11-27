@@ -124,6 +124,35 @@
    return {kind,count:cohort.length,eligible:candidates.length,before:a,after:b,delta:delta(b,a),improved:cohort.filter(p=>p.b>p.a).length};
   });
  }
+ function averages(tasks,today){
+  const avg=(start,divisor)=>work(tasks,monthRange(start,month(today)).map(m=>({month:m}))).sp/divisor;
+  return {rolling:avg(nextMonth(month(today),-11),12),year:avg(today.slice(0,4)+'.01',Number(today.slice(5,7)))};
+ }
+ function comparison(data,filter,view,selection,options={}){
+  const p=period(data,filter),scope=choose(data,view,selection);
+  const group=view==='management'&&options.group==='department'?'department':'employee';
+  const metric=options.metric==='rate'?'rate':'sp',grain=['month','quarter','year'].includes(options.grain)?options.grain:'month';
+  const grouped=new Map();
+  for(const slice of p.slices){
+   const m=slice.month,key=grain==='month'?m:grain==='quarter'?m.slice(0,4)+'.Q'+Math.ceil(Number(m.slice(5))/3):m.slice(0,4);
+   if(!grouped.has(key))grouped.set(key,[]);grouped.get(key).push(slice);
+  }
+  const focus=grouped.has(options.focus)?options.focus:'',slices=focus?grouped.get(focus):p.slices;
+  // Only group the server-authorized page scope, never the shared Story Map.
+  const groups=new Map();
+  for(const person of scope.people){
+   const key=group==='department'?person.team:person.id;
+   if(!groups.has(key))groups.set(key,{key,title:group==='department'?(person.team||'Отдел не указан'):person.name,team:person.team,people:[],tasks:[]});
+   groups.get(key).people.push(person);
+  }
+  const membership=new Map();for(const row of groups.values())for(const person of row.people)membership.set(person.id,row);
+  for(const task of scope.tasks)membership.get(task.person_id)?.tasks.push(task);
+  const rows=[...groups.values()].map(row=>{const value=metrics(row,slices,p.today);return {...row,value,valueNumber:value[metric],averages:group==='employee'?averages(row.tasks,p.today):null};});
+  rows.sort((a,b)=>options.sort==='name'?a.title.localeCompare(b.title,'ru'):(b.valueNumber??-Infinity)-(a.valueNumber??-Infinity)||a.title.localeCompare(b.title,'ru'));
+  const selected=rows.find(row=>row.key===options.target),target=selected||scope;
+  const points=[...grouped].map(([key,part])=>{const value=metrics(target,part,p.today);return {key,start:part[0].start,end:part.at(-1).end,value,valueNumber:value[metric]};});
+  return {period:p,group,metric,grain,focus,rows,points,target:selected?.key??null,title:selected?.title||(view==='management'?'Управление':view==='department'?selection:scope.people[0]?.name||'Сотрудник'),overview:metrics(target,slices,p.today),unassigned:work(scope.tasks.filter(t=>t.person_id===null),slices).sp};
+ }
  function report(data,filter,view,selection){
   const p=period(data,filter),scope=choose(data,view,selection),current=metrics(scope,p.slices,p.today);
   // Compare the same selected calendar months/quarters/year with last year.
@@ -137,11 +166,10 @@
    const value=metrics(scope,slices,p.today),prev=metrics(scope,priorSlices(monthRange(start,last).map(m=>({month:m,start:first(m),end:end(m)}))),p.today),partial=finish<end(last);
    quarters.push({label:Math.ceil(Number(start.slice(5))/3)+' кв. '+start.slice(0,4),start:first(start),end:finish,partial,current:value,previous:prev,delta:delta(value.sp,prev.sp)});
   }
-  const avg=(start,divisor)=>work(scope.tasks,monthRange(start,month(p.today)).map(m=>({month:m}))).sp/divisor;
   return {period:p,scope,current,previous,comparison:{start:comparisonSlices[0]?.start,end:comparisonSlices.at(-1)?.end,partial:p.partial||p.months.length!==p.slices.length},point,previousPoint,initiative:initiatives(data,current),quarters,
    competencies:p.empty?[]:competencies(scope.people,p.slices[0].start,p.cutoff,p.today),
-   averages:{rolling:avg(nextMonth(month(p.today),-11),12),year:avg(p.today.slice(0,4)+'.01',Number(p.today.slice(5,7)))}
+   averages:averages(scope.tasks,p.today)
   };
  }
- return {period,choose,work,financial,snapshot,metrics,delta,report,initiatives,competencies,moscow,first,end,monthRange,priorSlices,typeNames};
+ return {period,choose,work,financial,snapshot,metrics,delta,report,comparison,averages,initiatives,competencies,moscow,first,end,monthRange,priorSlices,typeNames};
 });
