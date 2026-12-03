@@ -102,7 +102,7 @@ export function createCompetencyDocs({fetchImpl=fetch,now=Date.now,timeoutMs=600
   };
 }
 
-export const BUILD_VERSION='2026.12.03-v2.12.3';
+export const BUILD_VERSION='2026.12.03-v2.12.4';
 
 // Shared in-flight sync. Browsers poll this small status instead of holding an HTTP request open.
 export function createHrSync({webhookUrl,webhookSecret,fetchImpl=fetch,now=Date.now,invalidate=()=>{},timeoutMs=900000}){
@@ -394,7 +394,7 @@ export function createStoryMapServer({webhookUrl=process.env.STORY_MAP_WEBHOOK_U
         const body=JSON.stringify(await compensation.enrich(authorizeHr(JSON.parse(await hrUpstream()),user)));
         res.writeHead(200,{'Content-Type':'application/json; charset=utf-8'});return res.end(req.method==='HEAD'?undefined:body);
       }
-      if(['/errors.js','/stat.js','/kanban.js','/hr-model.js','/compensation.js','/compensation-ui.js','/hr.js','/hr.css','/auth-client.js','/statistics-model.js','/statistics-ui.js','/statistics.css'].includes(url.pathname)){
+      if(['/errors.js','/stat.js','/kanban.js','/hr-model.js','/compensation.js','/compensation-ui.js','/hr.js','/hr.css','/auth-client.js','/afct.js','/task-timing.js','/statistics-model.js','/statistics-ui.js','/statistics.css'].includes(url.pathname)){
         const source=await readFile(new URL('.'+url.pathname,import.meta.url),'utf8');
         res.writeHead(200,{'Content-Type':url.pathname.endsWith('.css')?'text/css; charset=utf-8':'text/javascript; charset=utf-8'});return res.end(req.method==='HEAD'?undefined:source);
       }

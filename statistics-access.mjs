@@ -79,6 +79,13 @@ export function statisticsDataset(map,hr,history,account,now=Date.now()){
   const zero=!estimated||(numeric(s.sp_true)??0)===0;
   const months=(Array.isArray(s.months)?s.months:[]).filter(m=>/^\d{4}\.(0[1-9]|1[0-2])$/.test(txt(m.month))).map(m=>({month:txt(m.month),sp:zero?0:(numeric(m.sp_utilized)??0)}));
   tasks.push({id:txt(s.id),title:txt(s.title),person_id:person,status:txt(s.status),initiative_key:key,
+   ba:person?peopleMap.get(person).name:txt(s.ba),department:person?peopleMap.get(person).team:'',
+   stakeholder:txt(s.stakeholder),stream:txt(s.stream),direction:txt(s.direction),
+   project:txt(e?.project||s.project)||'Без проекта',project_key:txt(s.project_key||e?.project_key||key||e?.project||s.project)||'Без проекта',
+   epic_title:txt(e?.title),epic_id:txt(s.epic_id),
+   ...Object.fromEntries(['afct','afct_a','afct_f','afct_ur','afct_fr','afct_c','afct_t'].filter(k=>Object.hasOwn(s,k)).map(k=>[k,Array.isArray(s[k])?s[k].map(txt):txt(s[k])])),
+   start:day(s.start),end:day(s.end),
+   kanban:(Array.isArray(s.kanban)?s.kanban:[]).filter(k=>/^kanban_(later|next|in_progress|backlog_it|change_request|in_progress_it|testing|in_review|consultation|done|stop)$/.test(k.status_code)&&day(k.date)).map(k=>({status_code:k.status_code,date:day(k.date)})),
    initiative_type:['master','impuls','project'].includes(s.initiative_type||e?.initiative_type)?s.initiative_type||e?.initiative_type:'unknown',
    monetized:typeof s.monetized==='boolean'?s.monetized:typeof e?.monetized==='boolean'?e.monetized:initiative?.effect>0,
    months});
@@ -87,6 +94,7 @@ export function statisticsDataset(map,hr,history,account,now=Date.now()){
  const departmentList=[...new Set(people.map(p=>p.team).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
  const views=level===0?['management','department','employee','stream','stakeholder']:level===-1?['department','employee']:['employee'];
  return {schema_version:1,dataset:'administrative_statistics',generated_at:new Date(now).toISOString(),source_updated_at:map?.generated_at||null,
+  filters_revision:1,meta:{afct_revision:map.meta?.afct_revision,initiatives_revision:map.meta?.initiatives_revision,duration_as_of:map.meta?.duration_as_of},
   access:{level:scoped.access.level,scope:scoped.access.scope,employee_id:ownKey,department:own.team||'',views,can_kanban:level===0},
   coverage:{salary_history:history?.salary_ready===true,skills_history:history?.skills_ready===true,history_endpoint:history?.dataset==='statistics_history',unmatched_tasks:unmatched,department_basis:'current_roster'},
   people,departments:departmentList,tasks,initiatives};

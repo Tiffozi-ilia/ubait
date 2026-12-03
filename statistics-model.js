@@ -1,4 +1,4 @@
-(function(root,factory){const api=factory(typeof module==='object'&&module.exports?require('./hr-model.js'):root.UbaitHRModel);if(typeof module==='object'&&module.exports)module.exports=api;else root.UbaitAdministrativeModel=api;})(globalThis,function(H){
+(function(root,factory){const c=typeof module==='object'&&module.exports,api=factory(c?require('./hr-model.js'):root.UbaitHRModel,c?require('./afct.js'):root.UbaitAFCT,c?require('./task-timing.js'):root.UbaitTaskTiming);if(c)module.exports=api;else root.UbaitAdministrativeModel=api;})(globalThis,function(H,AF,Timing){
  'use strict';
  const DAY=86400000,finite=v=>v!=null&&v!==''&&Number.isFinite(Number(v))?Number(v):null;
  const date=v=>/^\d{4}-\d\d-\d\d$/.test(v||'')&&Number.isFinite(Date.parse(v+'T00:00:00Z'))?v:null;
@@ -12,6 +12,27 @@
  const monthRange=(a,b)=>{const result=[];for(let m=a;m<=b&&result.length<1200;m=nextMonth(m))result.push(m);return result;};
  const sum=a=>a.reduce((s,n)=>s+n,0),typeNames={impuls:'Импульс',master:'Мастер-задача',project:'Вне проектного офиса',unknown:'Тип не указан'};
  const selectedMonth=(m,p)=>p===m||p===m.slice(0,4)+'.Q'+Math.ceil(Number(m.slice(5))/3);
+ const tokens=v=>[...new Set((Array.isArray(v)?v:String(v??'').split(';')).map(v=>String(v).trim()).filter(Boolean))];
+ const norm=v=>String(v??'').trim().toLocaleLowerCase('ru');
+ const taskKeys=['stakeholder','direction','stream','project','afct'];
+ function effectiveFilters(data,filter={}){
+  const f={...filter,exclude:{...filter.exclude}};
+  if(data.access.level==='L-1'){f.department=[data.access.department];delete f.exclude.department;}
+  if(data.access.level==='L-2'){f.ba=[data.people.find(p=>p.id===data.access.employee_id)?.name||''];f.department=[];delete f.exclude.ba;delete f.exclude.department;}
+  return f;
+ }
+ const hasTaskFilters=f=>!!(String(f.search||'').trim()||f.statuses?.length||taskKeys.some(k=>f[k]?.length)||f.initiativeTypes?.length||(f.monetization&&f.monetization!=='all'));
+ function taskMatches(t,f){
+  const hits=(k,vs)=>{if(!f[k]?.length)return true;const hit=f[k].some(v=>vs.includes(v));return f.exclude?.[k]?!hit:hit;};
+  if(f.statuses?.length){const hit=f.statuses.some(v=>norm(v)===norm(t.status||'Не указан'));if(f.exclude?.statuses?hit:!hit)return false;}
+  if(f.monetization==='yes'&&t.monetized!==true||f.monetization==='no'&&t.monetized!==false)return false;
+  if(f.initiativeTypes?.length&&!f.initiativeTypes.includes(t.initiative_type))return false;
+  if(String(f.search||'').trim()&&!norm([t.id,t.title,t.ba,t.project,t.epic_title,t.initiative_key].join(' ')).includes(norm(f.search)))return false;
+  // Statistics always intersects dimensions. A personnel filter cannot be
+  // widened by OR with a task attribute, and protected scope is applied first.
+  for(const k of taskKeys){const vs=k==='project'?[t.project_key||t.project]:k==='afct'?AF.read(t).facets:k==='direction'?tokens(t.direction).map(v=>v.split('|')[0].trim()):tokens(t[k]);if(!hits(k,vs))return false;}
+  return true;
+ }
  function period(data,filter={},today=moscow(data.generated_at)){
   const year=/^\d{4}$/.test(filter.projectYear||'')?filter.projectYear:'',selected=(filter.periods||[]).filter(p=>/^\d{4}\.(?:\d\d|Q[1-4])$/.test(p));
   const known=data.tasks.flatMap(t=>t.months.map(m=>m.month)).filter(m=>/^\d{4}\.\d\d$/.test(m));
@@ -26,14 +47,19 @@
  }
  const priorSlices=slices=>slices.map(s=>({month:String(Number(s.month.slice(0,4))-1)+s.month.slice(4),start:previousYear(s.start),end:previousYear(s.end)}));
  function choose(data,view,selection,filter={}){
-  if(!data.access.views.includes(view))throw new Error('Недоступный разрез статистики');
+  if(view!=='unified'&&!data.access.views.includes(view))throw new Error('Недоступный разрез статистики');
+  filter=effectiveFilters(data,filter);
   let people=data.people;
+  if(data.access.level==='L-2')people=people.filter(p=>p.id===data.access.employee_id);
+  if(data.access.level==='L-1')people=people.filter(p=>p.team===data.access.department);
   if(view==='department')people=people.filter(p=>p.team===selection);
   if(view==='employee')people=people.filter(p=>p.id===selection);
+  for(const [key,field]of [['department','team'],['ba','name']])if(filter[key]?.length)people=people.filter(p=>filter.exclude?.[key]?!filter[key].includes(p[field]):filter[key].includes(p[field]));
   const ids=new Set(people.map(p=>p.id));
-  const statuses=(filter.statuses||[]).map(s=>String(s).trim().toLocaleLowerCase('ru'));
-  const tasks=data.tasks.filter(t=>ids.has(t.person_id)||(view==='management'&&t.person_id===null)).filter(t=>{if(!statuses.length)return true;const hit=statuses.includes(String(t.status||'Не указан').trim().toLocaleLowerCase('ru'));return filter.exclude?.statuses?!hit:hit;});
-  return {people,tasks,view,selection,taskFilter:statuses.length>0};
+  const unassigned=data.access.level==='L-0'&&['management','unified'].includes(view)&&!filter.department?.length&&!filter.ba?.length;
+  const tasks=data.tasks.filter(t=>ids.has(t.person_id)||(unassigned&&t.person_id===null)).filter(t=>taskMatches(t,filter));
+  const title=data.access.level==='L-2'?'Моя статистика':people.length===1?people[0].name:filter.department?.length&&!filter.exclude.department?filter.department.join(', '):filter.ba?.length?'Выбранные сотрудники':'Управление';
+  return {people,tasks,view,selection,title,taskFilter:hasTaskFilters(filter),personal:data.access.level==='L-2'||people.length===1};
  }
  function work(tasks,slices){
   const months=new Set(slices.map(s=>s.month)),values=tasks.map(t=>({task:t,sp:sum(t.months.filter(m=>months.has(m.month)).map(m=>finite(m.sp)??0))}));
@@ -134,7 +160,8 @@
  }
  function comparison(data,filter,view,selection,options={}){
   const p=period(data,filter),scope=choose(data,view,selection,filter);
-  const group=view==='management'&&options.group==='department'?'department':'employee';
+  const allowed=data.access.level==='L-0'?['department','employee','stream','stakeholder']:['employee'];
+  const group=allowed.includes(options.group)?options.group:'employee',functional=['stream','stakeholder'].includes(group);
   const metric=options.metric==='rate'?'rate':'sp',grain=['month','quarter','year'].includes(options.grain)?options.grain:'month';
   const grouped=new Map();
   for(const slice of p.slices){
@@ -144,18 +171,38 @@
   const focus=grouped.has(options.focus)?options.focus:'',slices=focus?grouped.get(focus):p.slices;
   // Only group the server-authorized page scope, never the shared Story Map.
   const groups=new Map();
-  for(const person of scope.people){
+  for(const person of functional?[]:scope.people){
    const key=group==='department'?person.team:person.id;
    if(!groups.has(key))groups.set(key,{key,title:group==='department'?(person.team||'Отдел не указан'):person.name,team:person.team,people:[],tasks:[]});
    groups.get(key).people.push(person);
   }
   const membership=new Map();for(const row of groups.values())for(const person of row.people)membership.set(person.id,row);
-  for(const task of scope.tasks)membership.get(task.person_id)?.tasks.push(task);
-  const rows=[...groups.values()].map(row=>{row.taskFilter=scope.taskFilter;const value=metrics(row,slices,p.today);return {...row,value,valueNumber:value[metric],averages:group==='employee'?averages(row.tasks,p.today):null};});
+  for(const task of scope.tasks){
+   if(!functional){membership.get(task.person_id)?.tasks.push(task);continue;}
+   // Multiple assignments stay one combination: neither duplicate nor split SP.
+   const key=tokens(task[group]).sort((a,b)=>a.localeCompare(b,'ru')).join('; ')||'Не указан';
+   if(!groups.has(key))groups.set(key,{key,title:key,team:'',people:[],tasks:[]});
+   groups.get(key).tasks.push(task);
+  }
+  const rows=[...groups.values()].map(row=>{row.taskFilter=scope.taskFilter||functional;const value=metrics(row,slices,p.today);return {...row,value,valueNumber:value[metric],averages:group==='employee'?averages(row.tasks,p.today):null};});
   rows.sort((a,b)=>options.sort==='name'?a.title.localeCompare(b.title,'ru'):(b.valueNumber??-Infinity)-(a.valueNumber??-Infinity)||a.title.localeCompare(b.title,'ru'));
-  const selected=rows.find(row=>row.key===options.target),target=selected||scope;
+  const selected=rows.find(row=>row.key===options.target),target=selected||(functional?{...scope,taskFilter:true}:scope);
   const points=[...grouped].map(([key,part])=>{const value=metrics(target,part,p.today);return {key,start:part[0].start,end:part.at(-1).end,value,valueNumber:value[metric]};});
-  return {period:p,group,metric,grain,focus,rows,points,target:selected?.key??null,title:selected?.title||(view==='management'?'Управление':view==='department'?selection:scope.people[0]?.name||'Сотрудник'),overview:metrics(target,slices,p.today),unassigned:work(scope.tasks.filter(t=>t.person_id===null),slices).sp};
+  return {period:p,group,metric,grain,focus,rows,points,target:selected?.key??null,title:selected?.title||scope.title,overview:metrics(target,slices,p.today),unassigned:work(scope.tasks.filter(t=>t.person_id===null),slices).sp};
+ }
+ function timings(tasks,slices,today){
+  const completed=[];let missingEnd=0;
+  for(const task of tasks){
+   if(!['done','готово','stop'].includes(norm(task.status)))continue;
+   const duration=Timing.taskDuration(task,today);
+   if(!duration.end){missingEnd++;continue;}
+   if(!slices.some(s=>duration.end>=s.start&&duration.end<=s.end))continue;
+   completed.push(Timing.flowTimes(task,today));
+  }
+  return {completed:completed.length,missingEnd,values:Object.fromEntries(['t2m_days','lead_days','cycle_days'].map(k=>{
+   const values=completed.map(t=>t[k]).filter(v=>v!==null&&Number.isFinite(v)&&v>=0);
+   return [k,{value:values.length?sum(values)/values.length:null,count:values.length,missing:completed.length-values.length}];
+  }))};
  }
  function report(data,filter,view,selection){
   const p=period(data,filter),scope=choose(data,view,selection,filter),current=metrics(scope,p.slices,p.today);
@@ -173,8 +220,8 @@
   }
   return {period:p,scope,current,previous,comparison:{start:comparisonSlices[0]?.start,end:comparisonSlices.at(-1)?.end,partial:p.partial||p.months.length!==p.slices.length},point,previousPoint,initiative:initiatives(data,current),quarters,
    competencies:p.empty||scope.taskFilter?[]:competencies(scope.people,p.slices[0].start,p.cutoff,p.today),
-   averages:averages(scope.tasks,p.today)
+   averages:averages(scope.tasks,p.today),timings:timings(scope.tasks,p.slices,p.today),previousTimings:timings(scope.tasks,comparisonSlices,p.today)
   };
  }
- return {period,choose,work,financial,snapshot,metrics,delta,report,comparison,averages,initiatives,competencies,moscow,first,end,monthRange,priorSlices,typeNames};
+ return {period,choose,work,financial,snapshot,metrics,delta,report,comparison,averages,initiatives,competencies,timings,effectiveFilters,hasTaskFilters,taskMatches,tokens,moscow,first,end,monthRange,priorSlices,typeNames};
 });

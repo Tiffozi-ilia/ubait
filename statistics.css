@@ -56,3 +56,14 @@
 @media(max-width:760px){#statistics-view{padding:0 12px 18px}.admin-kpis,.admin-kpis.two,.admin-lower{grid-template-columns:1fr}.admin-heading{flex-direction:column;gap:10px}.admin-selectors select{max-width:100%;width:100%}.admin-selectors{width:100%}.admin-card>strong{font-size:28px}.admin-point{flex-direction:row}.admin-section>header{align-items:flex-start;flex-direction:column;gap:4px}.admin-skills{grid-template-columns:1fr;gap:10px}.admin-tabs button{padding:9px 11px}.admin-content{padding-top:15px}.admin-averages{gap:12px}.admin-averages small{margin-left:0;width:100%}#statistics-view.admin-functional{overflow:auto}.admin-functional .stat-dashboard{min-height:600px}}
 
 .admin-not-applicable{display:flex;align-items:center;flex-direction:column;gap:8px;text-align:center;color:var(--sub);padding:12px 0}.admin-not-applicable svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:1.4}.admin-not-applicable span{font-size:15px;font-weight:600}.admin-not-applicable small{font-size:12px;font-weight:400}.completion-person{min-width:130px;white-space:normal!important}
+/* One statistics page, using the portal's shared filter toolbar. */
+.app-panel[data-admin-statistics="true"] .toolbar .search{display:block!important}
+.app-panel[data-admin-statistics="true"] .meta{display:flex}
+.app-panel[data-admin-statistics="true"] .meta:not(:has(.tag)),.app-panel[data-admin-statistics="true"] .meta #counts,.app-panel[data-admin-statistics="true"] .meta .connection{display:none}
+#statistics-tab .sidebar-group-arrow,#statistics-tabs{display:none!important}
+.admin-comparison.personal{grid-template-columns:1fr}.personal .admin-ranking-trend{position:static;max-width:none}
+.admin-times>header{margin-bottom:12px}.admin-times h2{font-size:16px;margin:0 0 5px}.admin-times>header p{font-size:12px;color:var(--sub);margin:0;line-height:1.5}
+.admin-heading .admin-scope{font-weight:600;font-size:15px;color:var(--ink);margin-bottom:6px}
+.admin-group-select{display:flex;align-items:center;gap:8px;color:var(--sub)}.admin-group-select select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:7px 26px 7px 9px}
+.locked-filter{cursor:default;color:var(--sub);background:var(--soft)}.locked-filter-value{padding:15px;background:var(--soft);border-radius:8px;font-weight:600}
+.afct-filter-block{border:1px solid var(--line);border-radius:8px;margin:9px 0;padding:4px 10px}.afct-filter-block>.option{font-weight:600;font-size:15px}.afct-children{padding:0 8px 8px}.afct-children summary{cursor:pointer;color:var(--sub);font-size:12px;padding:8px 0}.afct-children[open] summary{margin-bottom:8px}
