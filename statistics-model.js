@@ -25,13 +25,15 @@
   return {months,slices,today,cutoff:slices.at(-1)?.end||today,partial:slices.some(s=>s.end<end(s.month)),empty:!slices.length};
  }
  const priorSlices=slices=>slices.map(s=>({month:String(Number(s.month.slice(0,4))-1)+s.month.slice(4),start:previousYear(s.start),end:previousYear(s.end)}));
- function choose(data,view,selection){
+ function choose(data,view,selection,filter={}){
   if(!data.access.views.includes(view))throw new Error('Недоступный разрез статистики');
   let people=data.people;
   if(view==='department')people=people.filter(p=>p.team===selection);
   if(view==='employee')people=people.filter(p=>p.id===selection);
   const ids=new Set(people.map(p=>p.id));
-  return {people,tasks:data.tasks.filter(t=>ids.has(t.person_id)||(view==='management'&&t.person_id===null)),view,selection};
+  const statuses=(filter.statuses||[]).map(s=>String(s).trim().toLocaleLowerCase('ru'));
+  const tasks=data.tasks.filter(t=>ids.has(t.person_id)||(view==='management'&&t.person_id===null)).filter(t=>{if(!statuses.length)return true;const hit=statuses.includes(String(t.status||'Не указан').trim().toLocaleLowerCase('ru'));return filter.exclude?.statuses?!hit:hit;});
+  return {people,tasks,view,selection,taskFilter:statuses.length>0};
  }
  function work(tasks,slices){
   const months=new Set(slices.map(s=>s.month)),values=tasks.map(t=>({task:t,sp:sum(t.months.filter(m=>months.has(m.month)).map(m=>finite(m.sp)??0))}));
@@ -91,7 +93,9 @@
    averageSalary:missingEmployment||missingSalary?null:count?payroll/count:0,missingSalary,missingEmployment};
  }
  function metrics(scope,slices,today){
-  const w=work(scope.tasks,slices),f=financial(scope.people,slices,today);
+  const w=work(scope.tasks,slices);
+  if(scope.taskFilter)return {...w,payroll:null,personMonths:null,headcount:null,averageSalary:null,rate:null,cost:null,unknownSalaryDays:0,unknownEmploymentDays:0,notApplicable:true};
+  const f=financial(scope.people,slices,today);
   return {...w,...f,rate:f.personMonths===null?null:f.personMonths?w.sp/f.personMonths:w.sp===0?0:null,
    cost:f.payroll===null?null:w.sp>0?f.payroll/w.sp:w.sp===0&&f.payroll===0?0:null};
  }
@@ -129,7 +133,7 @@
   return {rolling:avg(nextMonth(month(today),-11),12),year:avg(today.slice(0,4)+'.01',Number(today.slice(5,7)))};
  }
  function comparison(data,filter,view,selection,options={}){
-  const p=period(data,filter),scope=choose(data,view,selection);
+  const p=period(data,filter),scope=choose(data,view,selection,filter);
   const group=view==='management'&&options.group==='department'?'department':'employee';
   const metric=options.metric==='rate'?'rate':'sp',grain=['month','quarter','year'].includes(options.grain)?options.grain:'month';
   const grouped=new Map();
@@ -147,19 +151,20 @@
   }
   const membership=new Map();for(const row of groups.values())for(const person of row.people)membership.set(person.id,row);
   for(const task of scope.tasks)membership.get(task.person_id)?.tasks.push(task);
-  const rows=[...groups.values()].map(row=>{const value=metrics(row,slices,p.today);return {...row,value,valueNumber:value[metric],averages:group==='employee'?averages(row.tasks,p.today):null};});
+  const rows=[...groups.values()].map(row=>{row.taskFilter=scope.taskFilter;const value=metrics(row,slices,p.today);return {...row,value,valueNumber:value[metric],averages:group==='employee'?averages(row.tasks,p.today):null};});
   rows.sort((a,b)=>options.sort==='name'?a.title.localeCompare(b.title,'ru'):(b.valueNumber??-Infinity)-(a.valueNumber??-Infinity)||a.title.localeCompare(b.title,'ru'));
   const selected=rows.find(row=>row.key===options.target),target=selected||scope;
   const points=[...grouped].map(([key,part])=>{const value=metrics(target,part,p.today);return {key,start:part[0].start,end:part.at(-1).end,value,valueNumber:value[metric]};});
   return {period:p,group,metric,grain,focus,rows,points,target:selected?.key??null,title:selected?.title||(view==='management'?'Управление':view==='department'?selection:scope.people[0]?.name||'Сотрудник'),overview:metrics(target,slices,p.today),unassigned:work(scope.tasks.filter(t=>t.person_id===null),slices).sp};
  }
  function report(data,filter,view,selection){
-  const p=period(data,filter),scope=choose(data,view,selection),current=metrics(scope,p.slices,p.today);
+  const p=period(data,filter),scope=choose(data,view,selection,filter),current=metrics(scope,p.slices,p.today);
   // Compare the same selected calendar months/quarters/year with last year.
   // Current facts stay as recorded; no fabricated daily SP or waiting gate.
   const comparisonSlices=priorSlices(p.months.map(m=>({month:m,start:first(m),end:end(m)})));
   const previous=metrics(scope,comparisonSlices,p.today);
-  const point=snapshot(scope.people,p.cutoff,p.today),previousPoint=snapshot(scope.people,previousYear(p.cutoff),p.today);
+  const unavailable={headcount:null,payroll:null,averageSalary:null,notApplicable:true};
+  const point=scope.taskFilter?unavailable:snapshot(scope.people,p.cutoff,p.today),previousPoint=scope.taskFilter?unavailable:snapshot(scope.people,previousYear(p.cutoff),p.today);
   const qStart=month(iso(Date.UTC(Number(p.cutoff.slice(0,4)),Math.floor((Number(p.cutoff.slice(5,7))-1)/3)*3,1)));
   const quarters=[];for(let back=3;back>=0;back--){const start=nextMonth(qStart,-back*3),last=nextMonth(start,2),finish=end(last)<p.cutoff?end(last):p.cutoff;
    const slices=monthRange(start,last).filter(m=>first(m)<=finish).map(m=>({month:m,start:first(m),end:end(m)<finish?end(m):finish}));
@@ -167,7 +172,7 @@
    quarters.push({label:Math.ceil(Number(start.slice(5))/3)+' кв. '+start.slice(0,4),start:first(start),end:finish,partial,current:value,previous:prev,delta:delta(value.sp,prev.sp)});
   }
   return {period:p,scope,current,previous,comparison:{start:comparisonSlices[0]?.start,end:comparisonSlices.at(-1)?.end,partial:p.partial||p.months.length!==p.slices.length},point,previousPoint,initiative:initiatives(data,current),quarters,
-   competencies:p.empty?[]:competencies(scope.people,p.slices[0].start,p.cutoff,p.today),
+   competencies:p.empty||scope.taskFilter?[]:competencies(scope.people,p.slices[0].start,p.cutoff,p.today),
    averages:averages(scope.tasks,p.today)
   };
  }
