@@ -144,7 +144,7 @@ globalThis.UbaitKanbanStatistics=(()=>{
  const groups={department:'Отдел',stream:'Стрим',stakeholder:'Заказчик',ba:'Аналитик',project:'Проект',direction:'Направление'};
  const normalize=v=>String(v??'').trim().toLocaleLowerCase('ru').replace(/\s+/g,' ');
  const aliases=new Map();
- for(const [id,values]of Object.entries({later:['later','later (бэклог)','бэклог','backlog'],next:['next','next (в очереди)','в очереди'],in_progress:['in progress','in progress (в анализе)','в анализе'],backlog_it:['backlog it','backlog it (передано ит)','передано ит'],change_request:['change request'],in_progress_it:['in progress it'],testing:['testing','тестирование'],in_review:['in review','in review (опэ)','опэ'],done:['done','готово'],stop:['stop'],trash:['trash']}))for(const v of [...values,'kanban_'+id])aliases.set(v,id);
+ for(const [id,values]of Object.entries({later:['later','later (бэклог)','бэклог','backlog'],next:['next','next (в очереди)','в очереди'],in_progress:['in progress','in progress (в анализе)','в анализе'],backlog_it:['backlog it','backlog it (передано ит)','передано ит'],change_request:['change request'],in_progress_it:['in progress it','in progress it (в работе ит)','в работе ит'],testing:['testing','тестирование'],in_review:['in review','in review (опэ)','опэ'],done:['done','готово'],stop:['stop'],trash:['trash']}))for(const v of [...values,'kanban_'+id])aliases.set(v,id);
  const currentStatus=v=>aliases.get(normalize(v))||'other';
  const dayMs=86400000;
  function validDate(v){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||+v.slice(0,4)<1900||+v.slice(0,4)>2199)return false;const d=new Date(v+'T00:00:00Z');return Number.isFinite(+d)&&d.toISOString().slice(0,10)===v;}
@@ -187,16 +187,16 @@ globalThis.UbaitKanbanStatistics=(()=>{
  function calculate(model,filters,options={}){
   const o={...defaults(),...options};
   const asOf=validDate(model.meta.duration_as_of)?model.meta.duration_as_of:today();
-  const scope=[...model.stories.values()].filter(s=>!['stop','trash'].includes(currentStatus(s.status))&&globalThis.StoryMapModel.cutMatches(s,filters)&&(!filters.search||s.search.includes(filters.search.trim().toLocaleLowerCase('ru'))));
+  const scope=[...model.stories.values()].filter(s=>currentStatus(s.status)!=='trash'&&(o.includeStopped||currentStatus(s.status)!=='stop')&&(o.sharedPeriod||globalThis.StoryMapModel.cutMatches(s,filters)&&(!filters.search||s.search.includes(filters.search.trim().toLocaleLowerCase('ru')))));
   const covered=model.meta.kanban_source==='reestr.kanban'&&scope.every(s=>Array.isArray(s.kanban));
-  const rangeError=!validDate(o.from)||!validDate(o.to)?'Укажите обе даты диапазона.':o.from>o.to?'Начало диапазона должно быть не позже окончания.':null;
+  const rangeError=o.sharedPeriod?(o.sharedPeriod.slices.length?null:'Нет прошедших дат в выбранном периоде.'):!validDate(o.from)||!validDate(o.to)?'Укажите обе даты диапазона.':o.from>o.to?'Начало диапазона должно быть не позже окончания.':null;
   const events=[],stock=[],issues=[];
   for(const task of scope){
-   const status=currentStatus(task.status);stock.push({task,status,date:null});
+   const rawStatus=currentStatus(task.status),status=o.includeStopped&&rawStatus==='stop'?'done':rawStatus;stock.push({task,status,date:null});
    if(status==='other')issues.push({task,reason:'Текущий статус не распознан: '+(task.status||'не указан')});
    if(!covered)continue;
    const dates=new Map(),bad=new Set();
-   for(const event of task.kanban){const id=String(event.status_code??'').replace(/^kanban_/,'');
+   for(const event of task.kanban){const rawId=String(event.status_code??'').replace(/^kanban_/,''),id=o.includeStopped&&rawId==='stop'?'done':rawId;
     if(!statuses.some(s=>s.id===id)){if(id!=='stop'&&id!=='trash')issues.push({task,reason:'Неизвестный код этапа: '+String(event.status_code??'')});continue;}
     if(!validDate(event.date)||event.date>asOf){bad.add(id);issues.push({task,reason:'Некорректная или будущая дата этапа '+id});continue;}
     if(dates.has(id)&&dates.get(id)!==event.date){bad.add(id);issues.push({task,reason:'Несколько разных дат одного этапа '+id});}
@@ -215,7 +215,7 @@ globalThis.UbaitKanbanStatistics=(()=>{
     if(wip.has(step.status)&&next&&!wip.has(next.status))events.push({task,status:'wip',date:next.date,direction:'out'});
    }
   }
-  const inRange=r=>!rangeError&&r.date>=o.from&&r.date<=o.to;
+  const inRange=r=>!rangeError&&(o.sharedPeriod?o.sharedPeriod.slices.some(s=>r.date>=s.start&&r.date<=s.end):r.date>=o.from&&r.date<=o.to);
   const flow=events.filter(inRange),raw=flow.filter(r=>r.status!=='wip'&&r.direction==='in');
   const rows=id=>o.mode==='stock'?stock.filter(r=>id==='wip'?wip.has(r.status):r.status===id):flow.filter(r=>r.status===id);
   const selected=rows(o.selected);
@@ -237,6 +237,7 @@ globalThis.UbaitKanbanStatistics=(()=>{
   return `<div class="kb-flow-grid"><span></span><span>Пришло</span><span>Ушло</span><span>Δ</span>${[['tasks','Задачи'],['sp','SP']].map(([metric,label])=>`<span class="kb-flow-unit">${label}</span>${['incoming','outgoing','delta'].map(kind=>interactive?`<button class="kb-flow-number ${kind==='delta'?'kb-net':''}" data-k-card="${c.id}" data-k-cell="${kind}" aria-label="${esc(c.title)} · ${movements[kind]}: ${value(c[kind],metric,kind==='delta')} ${label}">${value(c[kind],metric,kind==='delta')}</button>`:`<strong class="kb-flow-number ${kind==='delta'?'kb-net':''}">${value(c[kind],metric,kind==='delta')}</strong>`).join('')}`).join('')}</div>`;
  }
  function intervalLabel(o){
+  if(o.sharedPeriod)return o.sharedPeriod.label;
   if(!validDate(o.from)||!validDate(o.to))return 'Выберите период';
   if(o.grain==='day')return dateLabel(o.from);
   if(o.grain==='month')return new Intl.DateTimeFormat('ru',{month:'long',year:'numeric',timeZone:'UTC'}).format(new Date(o.from+'T00:00:00Z'));
@@ -245,12 +246,12 @@ globalThis.UbaitKanbanStatistics=(()=>{
  }
  function render(r){
   const o=r.options,flow=o.mode==='flow',custom=o.grain==='range',unavailable=flow&&(!r.covered||r.rangeError);
-  return `<div class="kb-controls">${buttons({flow:'Движение',stock:'Сейчас'},'mode',o.mode)}${flow?`${buttons({...grains,range:'Диапазон'},'grain',o.grain)}${custom?`<label>С <input type="date" data-k-date="from" value="${esc(o.from)}" min="1900-01-01" max="2199-12-31" aria-label="Начало диапазона"></label><label>По <input type="date" data-k-date="to" value="${esc(o.to)}" min="1900-01-01" max="2199-12-31" aria-label="Конец диапазона"></label>`:`<div class="kb-period-nav"><button class="action" data-k-shift="-1" aria-label="Предыдущий период" ${shiftPeriod(o,-1)===o?'disabled':''}>←</button><label class="kb-anchor"><input type="date" data-k-date="anchor" value="${esc(o.anchor)}" min="1900-01-01" max="2199-12-31" aria-label="Дата внутри выбранного периода" title="Выберите любую дату нужного периода"></label><button class="action" data-k-shift="1" aria-label="Следующий период" ${shiftPeriod(o,1)===o?'disabled':''}>→</button><button class="text-button" data-k-today>Текущий</button></div>`}`:`<span class="kb-note">Текущие статусы · срез ${dateLabel(r.asOf)}</span>`}</div>
-   ${flow?`<div class="kb-period-heading" aria-live="polite"><strong>${esc(intervalLabel(o))}</strong>${!r.rangeError&&o.grain!=='day'?`<span>${dateLabel(o.from)} — ${dateLabel(o.to)}</span>`:''}<small>Все статусы · задачи и SP</small></div>`:''}
-   ${unavailable?`<div class="kb-empty" role="status"><h2>${r.rangeError?'Проверьте диапазон':'Нужны даты переходов'}</h2><p>${esc(r.rangeError||'Обновите выдающий флоу Story Map до версии с Kanban. Текущие статусы уже доступны в режиме «Сейчас».')}</p></div>`:`
+  return `<div class="kb-controls">${buttons({flow:'Движение',stock:'Сейчас'},'mode',o.mode)}${flow?o.sharedPeriod?'<span class="kb-note">Период задан общими фильтрами</span>':`${buttons({...grains,range:'Диапазон'},'grain',o.grain)}${custom?`<label>С <input type="date" data-k-date="from" value="${esc(o.from)}" min="1900-01-01" max="2199-12-31" aria-label="Начало диапазона"></label><label>По <input type="date" data-k-date="to" value="${esc(o.to)}" min="1900-01-01" max="2199-12-31" aria-label="Конец диапазона"></label>`:`<div class="kb-period-nav"><button class="action" data-k-shift="-1" aria-label="Предыдущий период" ${shiftPeriod(o,-1)===o?'disabled':''}>←</button><label class="kb-anchor"><input type="date" data-k-date="anchor" value="${esc(o.anchor)}" min="1900-01-01" max="2199-12-31" aria-label="Дата внутри выбранного периода" title="Выберите любую дату нужного периода"></label><button class="action" data-k-shift="1" aria-label="Следующий период" ${shiftPeriod(o,1)===o?'disabled':''}>→</button><button class="text-button" data-k-today>Текущий</button></div>`}`:`<span class="kb-note">Текущие статусы · срез ${dateLabel(r.asOf)}${o.sharedPeriod?' · период не меняет текущий срез':''}</span>`}</div>
+   ${flow?`<div class="kb-period-heading" aria-live="polite"><strong>${esc(intervalLabel(o))}</strong>${!o.sharedPeriod&&!r.rangeError&&o.grain!=='day'?`<span>${dateLabel(o.from)} — ${dateLabel(o.to)}</span>`:''}<small>Задачи и SP выбранного состава</small></div>`:''}
+   ${unavailable?`<div class="kb-empty" role="status"><h2>${o.sharedPeriod?'Неприменимо для расчёта':r.rangeError?'Проверьте диапазон':'Нужны даты переходов'}</h2><p>${esc(r.rangeError||(o.sharedPeriod?'Нет подтверждённых данных Kanban. Текущие статусы доступны в режиме «Сейчас».':'Обновите выдающий флоу Story Map до версии с Kanban. Текущие статусы уже доступны в режиме «Сейчас».'))}</p></div>`:`
    <div class="kb-cards">${r.cards.map(c=>`<section class="kb-card" style="--series:${c.color}" aria-label="${esc(c.title)}"><h2 class="kb-card-label">${c.title}</h2>${flow?flowGrid(c):`<button class="kb-stock-total" data-k-card="${c.id}" aria-label="${esc(c.title)}: ${value(c,'tasks')} задач, ${value(c,'sp')} SP. Открыть задачи"><span><strong>${value(c,'tasks')}</strong><small>задач</small></span><span><strong>${value(c,'sp')}</strong><small>SP</small></span></button>`}</section>`).join('')}</div>
    ${r.cards.some(c=>flow?c.incoming.missing||c.outgoing.missing:c.missing)?'<p class="kb-warning">* Есть задачи без оценки SP. Показана известная сумма; количество задач полное.</p>':''}`}
-   <div class="kb-bottom"><button class="text-button" data-k-info="true">Как считаем${r.issues.length?' · замечания: '+r.issues.length:''}</button>${!flow&&r.stock.some(s=>s.status==='other')?`<button class="text-button" data-k-unknown>Другие статусы: ${r.stock.filter(s=>s.status==='other').length} · открыть задачи</button>`:''}<span>Нормализованный объём · STOP и Trash исключены</span></div>`;
+   <div class="kb-bottom"><button class="text-button" data-k-info="true">Как считаем${r.issues.length?' · замечания: '+r.issues.length:''}</button>${!flow&&r.stock.some(s=>s.status==='other')?`<button class="text-button" data-k-unknown>Другие статусы: ${r.stock.filter(s=>s.status==='other').length} · открыть задачи</button>`:''}<span>Нормализованный объём · ${o.includeStopped?'STOP включён в Done · Trash исключён':'STOP и Trash исключены'}</span></div>`;
  }
  const css=`
  .app-panel[data-view="statistics"][data-statistics-mode="kanban"] #project-year,.app-panel[data-view="statistics"][data-statistics-mode="kanban"] #story-period{display:none}
@@ -275,9 +276,9 @@ globalThis.UbaitKanbanStatistics=(()=>{
   d.querySelector('.detail-body').innerHTML=`<div class="kb-detail-summary">${flow?flowGrid(stats,false):`${total.tasks} задач · ${value(total,'sp')} SP`}</div>${total.missing?'<p class="kb-warning">* SP рассчитан не у всех задач. Показана известная сумма.</p>':''}${rows.length?rows.slice(0,detailLimit).map(r=>`<a class="kb-task" href="https://pyrus.sovcombank.ru/t#id${encodeURIComponent(r.task.id)}" target="_blank" rel="noopener noreferrer"><strong>${r.direction?`<span class="kb-task-direction">${r.direction==='in'?'+ Пришло':'− Ушло'}</span>`:''}${globalThis.UbaitAFCT.badge(r.task)}${esc(r.task.title)} ↗</strong><small>#${esc(r.task.id)} · ${esc(r.task.ba||'Аналитик не указан')} · ${r.task.sp===null||r.task.sp<0?'—':fmt(r.task.sp)} SP</small><small>${r.date?dateLabel(r.date)+' · ':''}Сейчас: ${esc(r.task.status||'не указан')} · ${esc(r.task.project)}</small></a>`).join(''):'<p class="kb-note">Нет задач по выбранным условиям.</p>'}${rows.length>detailLimit?`<button class="action kb-detail-more" data-k-more>Ещё ${Math.min(60,rows.length-detailLimit)} из ${rows.length-detailLimit}</button>`:''}`;
   if(!d.open)d.showModal();if(!more)d.querySelector('.detail-body').scrollTop=0;
  }
- function info(){const d=dialog();d.querySelector('h2').textContent='Как считаем Kanban';d.querySelector('.detail-body').innerHTML=`<p class="kb-method">Пришло — вход в статус, ушло — переход из него в следующий статус. Дельта = пришло − ушло, отдельно в задачах и SP. Вход и выход в один день дают 0.</p><p class="kb-method">WIP: вход из-за пределов рабочих статусов и выход за их пределы. Внутренние переходы не меняют общий WIP. «Сейчас» — только текущий tasks.status, а не остаток на конец исторического периода.</p><p class="kb-method">SP — текущая нормализованная оценка tasks.sp_true. Спринты и утилизация не участвуют. Во всех разрезах используются текущие назначения. STOP и Trash полностью исключены.</p><p class="kb-method">Даты включительно, календарь Москвы. Неделя — понедельник–воскресенье. Крайние периоды учитываются только в пределах выбранного диапазона. Год проектов, месяцы утилизации и готовность из других вкладок здесь не применяются.</p>${report.issues.length?`<h3>Замечания · ${report.issues.length}</h3>${report.issues.slice(0,100).map(i=>`<p class="kb-issue">#${esc(i.task.id)} · ${esc(i.reason)}</p>`).join('')}${report.issues.length>100?'<p class="kb-note">Показаны первые 100 замечаний.</p>':''}`:''}`;if(!d.open)d.showModal();d.querySelector('.detail-body').scrollTop=0;}
+ function info(){const d=dialog();d.querySelector('h2').textContent='Как считаем Kanban';d.querySelector('.detail-body').innerHTML=`<p class="kb-method">Пришло — вход в статус, ушло — переход из него в следующий статус. Дельта = пришло − ушло, отдельно в задачах и SP. Вход и выход в один день дают 0.</p><p class="kb-method">WIP: вход из-за пределов рабочих статусов и выход за их пределы. Внутренние переходы не меняют общий WIP. «Сейчас» — только текущий tasks.status, а не остаток на конец исторического периода.</p><p class="kb-method">SP — текущая нормализованная оценка tasks.sp_true. Спринты и утилизация не участвуют. Во всех разрезах используются текущие назначения. ${options.includeStopped?'STOP учтён в Done; дата STOP завершает движение через предыдущий этап. Trash исключён. Без оценки — 0 SP.':'STOP и Trash полностью исключены.'}</p><p class="kb-method">${options.sharedPeriod?'Движение считается по датам переходов внутри общих фильтров «Год» и «Период». При выборе несмежных месяцев промежутки между ними не включаются. «Сейчас» показывает текущие статусы выбранных задач независимо от периода. Остальные общие фильтры и ограничения доступа применяются в обоих режимах.':'Даты включительно, календарь Москвы. Неделя — понедельник–воскресенье. Крайние периоды учитываются только в пределах выбранного диапазона. Год проектов, месяцы утилизации и готовность из других вкладок здесь не применяются.'}</p>${report.issues.length?`<h3>Замечания · ${report.issues.length}</h3>${report.issues.slice(0,100).map(i=>`<p class="kb-issue">#${esc(i.task.id)} · ${esc(i.reason)}</p>`).join('')}${report.issues.length>100?'<p class="kb-note">Показаны первые 100 замечаний.</p>':''}`:''}`;if(!d.open)d.showModal();d.querySelector('.detail-body').scrollTop=0;}
  function repaint(){report=calculate(root._model,root._filters,options);root.innerHTML=render(report);}
- function mount(container,model,filters){ensureStyle();root=container;root._model=model;root._filters=filters;
+ function mount(container,model,filters,configuration={}){ensureStyle();options={...options,...configuration};root=container;root._model=model;root._filters=filters;
   if(!root._kanbanBound){root._kanbanBound=true;root.addEventListener('change',e=>{const key=e.target.dataset.kDate;if(key){if(key==='anchor')options=selectPeriod(options,options.grain,e.target.value);else{options={...options,[key]:e.target.value,grain:'range',page:0};if(validDate(e.target.value))options.anchor=e.target.value;}repaint();root.querySelector(`[data-k-date="${key}"]`)?.focus({preventScroll:true});}});
    root.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const d=b.dataset;
     if(d.kInfo){info();return;}
@@ -293,5 +294,14 @@ globalThis.UbaitKanbanStatistics=(()=>{
   repaint();return report;
  }
  function reset(){options=defaults();}
- return {statuses,series,wip,grains,groups,currentStatus,validDate,bucket,periods,endOf,periodLabel,defaults,selectPeriod,shiftPeriod,calculate,summarize,balance,render,mount,reset};
+ // Only the server-authorized statistics dataset enters this block. Never use
+ // the full Story Map model here, including for the drill-down task lists.
+ function mountShared(container,data,filters){
+  const M=globalThis.UbaitAdministrativeModel,p=M.period(data,filters),scope=M.choose(data,'unified','',filters);
+  const stories=new Map(scope.tasks.map(t=>[t.id,{...t,sp:Number.isFinite(t.sp)&&t.sp>=0?t.sp:0,afctData:globalThis.UbaitAFCT.read(t),facets:Object.fromEntries(['department','stream','stakeholder','ba','direction'].map(k=>[k,M.tokens(t[k])]))}]));
+  const from=p.slices[0]?.start||p.today,to=p.slices.at(-1)?.end||p.today;
+  const sharedPeriod={slices:p.slices,label:p.empty?'Нет прошедших дат':dateLabel(from)+' — '+dateLabel(to)+(p.slices.some((s,i)=>i&&s.start!==iso(new Date(Date.parse(p.slices[i-1].end+'T00:00:00Z')+dayMs)))?' · только выбранные месяцы':'')};
+  return mount(container,{stories,meta:{...data.meta,duration_as_of:validDate(data.meta?.duration_as_of)?data.meta.duration_as_of:p.today}},filters,{sharedPeriod,includeStopped:true,grain:'range',from,to});
+ }
+ return {statuses,series,wip,grains,groups,currentStatus,validDate,bucket,periods,endOf,periodLabel,defaults,selectPeriod,shiftPeriod,calculate,summarize,balance,render,mount,mountShared,reset};
 })();

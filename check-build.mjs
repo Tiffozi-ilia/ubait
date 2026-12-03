@@ -17,7 +17,7 @@ for(const name of ['afct.js','task-timing.js','statistics-model.js','statistics-
   assert(html.includes(`src="/${name}"`),`Missing module ${name}`);
   new Script(await readFile(new URL('./'+name,import.meta.url),'utf8'),{filename:name});
 }
-for(const text of ['Год проектов','Период историй','id="reset"','story-status','errors-tab','statistics-tab','kanban-tab','hr-tab','v2.12.5 · 03.12','taskMin','taskMax','completionTotals','UbaitAFCT','id="app-sidebar"','id="hr-navigation"','id="sidebar-account"']){
+for(const text of ['Год проектов','Период историй','id="reset"','story-status','errors-tab','statistics-tab','kanban-tab','hr-tab','v2.12.6 · 03.12','taskMin','taskMax','completionTotals','UbaitAFCT','id="app-sidebar"','id="hr-navigation"','id="sidebar-account"']){
   assert(html.includes(text),`Current UI is missing: ${text}`);
 }
 assert(!html.includes('<select'),'Old native-select interface must not be packaged.');
@@ -54,3 +54,8 @@ assert(html.includes('href="/statistics.css"'));
 assert(html.includes('A.mount')&&html.includes('A.allowedKanban()'),'Missing scoped statistics integration');
 assert((await readFile(new URL('./afct.js',import.meta.url),'utf8')).includes('Состав работ · АФКТ'));
 assert(!(await readFile(new URL('./statistics-ui.js',import.meta.url),'utf8')).includes('function navigation()'),'Legacy Statistics page tabs');
+
+const statisticsUi=await readFile(new URL('./statistics-ui.js',import.meta.url),'utf8');
+assert(statisticsUi.indexOf('id="admin-kanban-metrics"')<statisticsUi.indexOf('${cards.map'),'Kanban metrics must precede KPI cards');
+assert(statisticsUi.includes('UbaitKanbanStatistics.mountShared'),'Kanban metrics must use scoped statistics data');
+assert((await readFile(new URL('./stat.js',import.meta.url),'utf8')).includes('function mountShared'),'Missing unified Kanban block');

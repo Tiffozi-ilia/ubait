@@ -8,7 +8,7 @@
  let rankingKey='',chartPage=null;
  const functional=()=>false;
  function validate(body){
-  if(body?.filters_revision!==1||body?.schema_version!==1||body.dataset!=='administrative_statistics'||!body.access||!['L-0','L-1','L-2'].includes(body.access.level)||!Array.isArray(body.access.views)||!['people','tasks','initiatives','departments'].every(k=>Array.isArray(body[k])))throw new Error('Для статистики нужен полный комплект обновления портала.');
+  if(body?.kanban_revision!==1||body?.filters_revision!==1||body?.schema_version!==1||body.dataset!=='administrative_statistics'||!body.access||!['L-0','L-1','L-2'].includes(body.access.level)||!Array.isArray(body.access.views)||!['people','tasks','initiatives','departments'].every(k=>Array.isArray(body[k])))throw new Error('Для статистики нужен полный комплект обновления портала.');
   const permitted={'L-0':['management','department','employee','stream','stakeholder'],'L-1':['department','employee'],'L-2':['employee']}[body.access.level];
   if(body.access.views.some(v=>!permitted.includes(v))||!body.people.some(p=>p.id===body.access.employee_id))throw new Error('Не удалось подтвердить права на статистику.');
   if(body.access.level==='L-2'&&(body.people.length!==1||body.tasks.some(t=>t.person_id!==body.access.employee_id)))throw new Error('Не удалось подтвердить состав личной статистики.');
@@ -59,6 +59,7 @@
   const pairs=[['ФОТ за период','ФОТ на дату',c.payroll,p.payroll,point.payroll,pp.payroll,'₽','Месячный ФОТ на '+date(period.cutoff)],...(!personal?[['Средняя численность за период','Численность на дату',c.headcount,p.headcount,point.headcount,pp.headcount,'чел.','Работающие на '+date(period.cutoff)]]:[]),['Средний месячный оклад за период','Средний оклад на дату',c.averageSalary,p.averageSalary,point.averageSalary,pp.averageSalary,'₽','На '+date(period.cutoff)]];
   const unknown=c.unknownSalaryDays||c.unknownEmploymentDays;
   return `<div class="admin-content"><header class="admin-heading"><div><h1>Статистика</h1><p class="admin-scope">${esc(title)}</p><p>${esc(range)}</p>${r.comparison.start?`<p>Сравнение: ${date(r.comparison.start)} — ${date(r.comparison.end)}${r.comparison.partial?' · текущий период ещё не завершён':''}</p>`:''}</div></header>
+   <section class="admin-kanban"><header><h2>Kanban-метрики</h2><p>Движение задач по этапам и текущий объём работы</p></header><div id="admin-kanban-metrics"></div></section>
    <div class="admin-kpis">${cards.map(([label,value,old,unit,inverse,hint],j)=>`<section class="admin-card ${j===0?'admin-primary':''}"><h2>${label}</h2>${amount(value,unit,j===1&&c.payroll!==null&&c.sp===0?'Нет SP':j===2?'Нет дат приёма':'Нет оклада')}${change(value,old,{inverse,unit})}<p>${hint}</p></section>`).join('')}</div>
    <div class="admin-kpis ${personal?'two':''}">${pairs.map(([label,pointLabel,value,old,at,oldAt,unit,hint])=>`<section class="admin-card admin-pair"><h2>${label}</h2>${amount(value,unit,label.includes('численность')?'Нет дат приёма':'Нет оклада')}${change(value,old,{unit})}<div class="admin-point"><div><h3>${pointLabel}</h3><span>${hint}</span></div>${amount(at,unit,pointLabel.includes('Численность')?'Нет дат':'Нет оклада')}</div>${change(at,oldAt,{unit})}</section>`).join('')}</div>
    ${personal?`<div class="admin-averages"><span>Avr. SP / месяц</span><div><strong>${fmt(r.averages.rolling)}</strong> последние 12 месяцев</div><div><strong>${fmt(r.averages.year)}</strong> с начала ${period.today.slice(0,4)} года</div><small>По текущий месяц включительно; не зависят от периода выше</small></div>`:''}
@@ -94,7 +95,7 @@
   });target.addEventListener('change',e=>{if(!e.target.matches('[data-admin-rank-group]')||data?.access.level!=='L-0'||!['department','employee','stream','stakeholder'].includes(e.target.value))return;ranking.group=e.target.value;ranking.target=null;options?.onChange();});}
   target.classList.toggle('admin-functional',!!functional());
   if(!data){target.innerHTML=error?`<div class="admin-loading" role="alert"><h2>Статистика недоступна</h2><p>${esc(error)}</p><button data-admin-retry="true">Повторить</button></div>`:'<p class="admin-loading" role="status">Загружаем доступную вам статистику…</p>';if(!pending&&!error)preload();return;}
-  try{const r=M.report(data,opts.filters,'unified','');target.innerHTML=render(r);}catch{target.innerHTML='<p class="admin-loading" role="alert">Не удалось рассчитать статистику. Обновите данные.</p>';}
+  try{const r=M.report(data,opts.filters,'unified','');target.innerHTML=render(r);globalThis.UbaitKanbanStatistics.mountShared(target.querySelector('#admin-kanban-metrics'),data,opts.filters);}catch{target.innerHTML='<p class="admin-loading" role="alert">Не удалось рассчитать статистику. Обновите данные.</p>';}
  }
  function filterModel(){
   const tasks=data?.tasks||[],projects=new Map();
