@@ -10,7 +10,7 @@ FROM node:22-alpine
 RUN apk add --no-cache ca-certificates tini su-exec
 WORKDIR /app
 COPY --from=pocketbase /download/pocketbase /usr/local/bin/pocketbase
-COPY statistics-access.mjs statistics-history.mjs statistics-model.js statistics-ui.js statistics.css hr-model.js compensation.js compensation-ui.js compensation-api.mjs compensation-store.mjs indexation-xlsx.mjs index.html errors.js stat.js kanban.js hr.js hr.css server.mjs auth.mjs auth-client.js hr-access.mjs login.html login.js login.css start.mjs entrypoint.sh check-build.mjs check-access.mjs ./
+COPY afct.js task-timing.js statistics-access.mjs statistics-history.mjs statistics-model.js statistics-ui.js statistics.css hr-model.js compensation.js compensation-ui.js compensation-api.mjs compensation-store.mjs indexation-xlsx.mjs index.html errors.js stat.js kanban.js hr.js hr.css server.mjs auth.mjs auth-client.js hr-access.mjs login.html login.js login.css start.mjs entrypoint.sh check-build.mjs check-access.mjs ./
 COPY pb_migrations ./pb_migrations
 COPY pb_hooks ./pb_hooks
 RUN chmod +x /usr/local/bin/pocketbase /app/entrypoint.sh \
